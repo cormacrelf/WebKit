@@ -114,7 +114,7 @@ private:
 
     Ref<CapturingData> ensureCapturingDataForPointerEvent(const PointerEvent&);
     void pointerEventWillBeDispatched(const PointerEvent&, EventTarget*);
-    void pointerEventWasDispatched(const PointerEvent&);
+    void pointerEventWasDispatched(const PointerEvent&, EventTarget*);
 
     void updateHaveAnyCapturingElement();
     void elementWasRemovedSlow(Element&);

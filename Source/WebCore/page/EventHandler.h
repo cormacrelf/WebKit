@@ -475,15 +475,16 @@ private:
 #endif
     
     enum class FireMouseOverOut : bool { No, Yes };
-    void updateMouseEventTargetNode(const AtomString& eventType, Node*, const PlatformMouseEvent&, FireMouseOverOut);
+    void updateMouseEventTargetNode(const AtomString& eventType, Node* target, Node* hitTestTargetNode, const PlatformMouseEvent&, FireMouseOverOut);
 
     ScrollableArea* enclosingScrollableArea(Node*) const;
     void notifyScrollableAreasOfMouseEvents(const AtomString& eventType, Element* lastElementUnderMouse, Element* elementUnderMouse);
 
     MouseEventWithHitTestResults prepareMouseEvent(const HitTestRequest&, const PlatformMouseEvent&);
 
-    bool dispatchAnyClickEvent(const AtomString& eventType, Node* target, int clickCount, const PlatformMouseEvent&);
-    bool dispatchMouseEvent(const AtomString& eventType, Node* target, int clickCount, const PlatformMouseEvent&, FireMouseOverOut);
+    bool dispatchAnyClickEvent(const AtomString& eventType, Node* target, Node* hitTestTargetNode, int clickCount, const PlatformMouseEvent&);
+    bool dispatchMouseEvent(const AtomString& eventType, Node* target, Node* hitTestTargetNode, int clickCount, const PlatformMouseEvent&, FireMouseOverOut);
+    bool dispatchHitTestMouseEvent(const AtomString& eventType, const MouseEventWithHitTestResults&, int clickCount, FireMouseOverOut);
 
     enum class IgnoreAncestorNodesForClickEvent : bool { No, Yes };
     bool swallowAnyClickEvent(const PlatformMouseEvent&, const MouseEventWithHitTestResults&, IgnoreAncestorNodesForClickEvent);

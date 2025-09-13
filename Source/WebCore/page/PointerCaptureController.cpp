@@ -432,7 +432,7 @@ RefPtr<PointerEvent> PointerCaptureController::pointerEventForMouseEvent(const M
     return pointerEvent;
 }
 
-void PointerCaptureController::dispatchEvent(PointerEvent& event, EventTarget* target)
+void PointerCaptureController::dispatchEvent(PointerEvent& event, EventTarget* target, Node* hitTestTargetNode)
 {
     if (!target || event.target())
         return;
@@ -441,11 +441,11 @@ void PointerCaptureController::dispatchEvent(PointerEvent& event, EventTarget* t
     // If the event is not gotpointercapture or lostpointercapture, run Process Pending Pointer Capture steps for this PointerEvent.
     // We only need to do this for non-mouse type since for mouse events this method will be called in Document::prepareMouseEvent().
     if (event.pointerType() != mousePointerEventType())
-        processPendingPointerCapture(event.pointerId());
+        processPendingPointerCapture(event.pointerId(), hitTestTargetNode);
 
     pointerEventWillBeDispatched(event, target);
     target->dispatchEvent(event);
-    pointerEventWasDispatched(event);
+    pointerEventWasDispatched(event, hitTestTargetNode);
 }
 
 void PointerCaptureController::pointerEventWillBeDispatched(const PointerEvent& event, EventTarget* target)
@@ -496,7 +496,7 @@ auto PointerCaptureController::ensureCapturingDataForPointerEvent(const PointerE
     }).iterator->value;
 }
 
-void PointerCaptureController::pointerEventWasDispatched(const PointerEvent& event)
+void PointerCaptureController::pointerEventWasDispatched(const PointerEvent& event, Node* hitTestTargetNode)
 {
     RefPtr capturingData = m_activePointerIdsToCapturingData.get(event.pointerId());
     if (!capturingData)
@@ -510,7 +510,7 @@ void PointerCaptureController::pointerEventWasDispatched(const PointerEvent& eve
     // https://w3c.github.io/pointerevents/#implicit-release-of-pointer-capture
     if (event.type() == eventNames().pointerupEvent) {
         capturingData->pendingTargetOverride = nullptr;
-        processPendingPointerCapture(event.pointerId());
+        processPendingPointerCapture(event.pointerId(), hitTestTargetNode);
     }
 
     // If a mouse pointer has moved while it isn't pressed, make sure we reset the preventsCompatibilityMouseEvents flag since
@@ -561,15 +561,18 @@ void PointerCaptureController::cancelPointer(PointerID pointerId, const IntPoint
     capturingData->previousTarget = nullptr;
 #endif
 
-    auto target = [&]() -> RefPtr<Element> {
-        if (capturingData->targetOverride)
-            return capturingData->targetOverride;
-        constexpr OptionSet<HitTestRequest::Type> hitType { HitTestRequest::Type::ReadOnly, HitTestRequest::Type::Active, HitTestRequest::Type::DisallowUserAgentShadowContent, HitTestRequest::Type::AllowChildFrameContent };
-        RefPtr localMainFrame = page->localMainFrame();
-        if (!localMainFrame)
-            return nullptr;
-        return localMainFrame->eventHandler().hitTestResultAtPoint(documentPoint, hitType).innerNonSharedElement();
-    }();
+    RefPtr<Element> target;
+    RefPtr<Element> hitTestTargetNode = nullptr;
+
+    constexpr OptionSet<HitTestRequest::Type> hitType { HitTestRequest::Type::ReadOnly, HitTestRequest::Type::Active, HitTestRequest::Type::DisallowUserAgentShadowContent, HitTestRequest::Type::AllowChildFrameContent };
+    RefPtr localMainFrame = page->localMainFrame();
+    if (localMainFrame)
+        hitTestTargetNode = localMainFrame->eventHandler().hitTestResultAtPoint(documentPoint, hitType).innerNonSharedElement();
+
+    if (capturingData->targetOverride)
+        target = capturingData->targetOverride;
+    else
+        target = hitTestTargetNode;
 
     if (!target)
         return;
@@ -588,10 +591,11 @@ void PointerCaptureController::cancelPointer(PointerID pointerId, const IntPoint
 
     target->dispatchEvent(PointerEvent::create(eventNames.pointeroutEvent, pointerId, capturingData->pointerType, isPrimary));
     target->dispatchEvent(PointerEvent::create(eventNames.pointerleaveEvent, pointerId, capturingData->pointerType, isPrimary));
-    processPendingPointerCapture(pointerId);
+    // TODO: doesn't this fire pointerout/pointerleave anyway?
+    processPendingPointerCapture(pointerId, hitTestTargetNode.get());
 }
 
-void PointerCaptureController::processPendingPointerCapture(PointerID pointerId)
+void PointerCaptureController::processPendingPointerCapture(PointerID pointerId, Node* hitTestTargetNode)
 {
     RefPtr capturingData = m_activePointerIdsToCapturingData.get(pointerId);
     if (!capturingData)
@@ -613,7 +617,7 @@ void PointerCaptureController::processPendingPointerCapture(PointerID pointerId)
             capturingData->targetOverride->dispatchEvent(PointerEvent::createForPointerCapture(eventNames().lostpointercaptureEvent, pointerId, capturingData->isPrimary, capturingData->pointerType));
         if (capturingData->pointerType == mousePointerEventType()) {
             if (RefPtr frame = capturingData->targetOverride->document().frame())
-                frame->eventHandler().pointerCaptureElementDidChange(nullptr);
+                frame->eventHandler().pointerCaptureElementDidChange(nullptr, hitTestTargetNode);
         }
     }
 
@@ -622,7 +626,7 @@ void PointerCaptureController::processPendingPointerCapture(PointerID pointerId)
     if (capturingData->pendingTargetOverride && capturingData->targetOverride != pendingTargetOverride) {
         if (capturingData->pointerType == mousePointerEventType()) {
             if (RefPtr frame = pendingTargetOverride->document().frame())
-                frame->eventHandler().pointerCaptureElementDidChange(pendingTargetOverride.get());
+                frame->eventHandler().pointerCaptureElementDidChange(pendingTargetOverride.get(), hitTestTargetNode);
         }
         pendingTargetOverride->dispatchEvent(PointerEvent::createForPointerCapture(eventNames().gotpointercaptureEvent, pointerId, capturingData->isPrimary, capturingData->pointerType));
     }
